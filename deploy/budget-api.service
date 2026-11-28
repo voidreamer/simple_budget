@@ -1,0 +1,16 @@
+[Unit]
+Description=Budget API (FastAPI/uvicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opc
+WorkingDirectory=/opt/budget/api
+EnvironmentFile=/opt/budget/.env
+ExecStart=/opt/budget/api/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8081 --proxy-headers --forwarded-allow-ips '*'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
