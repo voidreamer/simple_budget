@@ -11,36 +11,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v4
-        with:
-          python-version: '3.12'
-
-      - name: Install Dependencies
+      - name: Set up SSH key
         run: |
-          mkdir -p package
-          pip install -r requirements.txt -t package/
+          mkdir -p ~/.ssh
+          echo "${{ secrets.ORACLE_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.ORACLE_HOST }}" >> ~/.ssh/known_hosts
 
-      - name: Create Zip Bundle
+      - name: Copy code to the server
         run: |
-          cd package
-          zip -r ../lambda.zip .
-          cd ..
-          zip lambda.zip handler.py
-          zip -r lambda.zip app/
+          rsync -az --delete --exclude .git --exclude .venv --exclude .env \
+            ./ opc@${{ secrets.ORACLE_HOST }}:/opt/budget/api/
 
-      - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@v2
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
-
-      - name: Update Lambda Code
+      - name: Install dependencies and restart the API
         run: |
-          aws lambda update-function-code --function-name ${{ secrets.LAMBDA_FUNCTION_NAME }} --zip-file fileb://lambda.zip
-
-      # NOTE: Lambda environment variables are managed manually in AWS Console.
-      # Do NOT add update-function-configuration here — it replaces ALL env vars.
+          ssh opc@${{ secrets.ORACLE_HOST }} '
+            set -e
+            cd /opt/budget/api
+            ~/.local/bin/uv pip install --quiet --python .venv/bin/python -r requirements.txt
+            sudo systemctl restart budget-api
+            sleep 3
+            systemctl is-active budget-api
+          '
